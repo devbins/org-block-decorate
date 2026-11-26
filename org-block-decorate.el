@@ -10,7 +10,7 @@
 ;; Package-Requires: ()
 ;; Last-Updated:
 ;;           By:
-;;     Update #: 33
+;;     Update #: 34
 ;; URL:
 ;; Doc URL:
 ;; Keywords:
@@ -80,7 +80,8 @@
   "Delete `org-block-decorate' overlays between START and END."
   (dolist (ov (overlays-in start end))
     (when (overlay-get ov org-block-decorate--overlay-prop)
-      (delete-overlay ov))))
+      (delete-overlay ov)))
+  (org-block-decorate--set-line-prefix start end nil))
 
 (defun org-block-decorate--put (beg end string)
   "Overlay [BEG END] so STRING (a bracket) shows just before BEG.
@@ -119,6 +120,15 @@ the mode from dirtying the file."
     (if value
         (put-text-property beg end 'wrap-prefix value)
       (remove-text-properties beg end '(wrap-prefix nil)))))
+
+(defun org-block-decorate--set-line-prefix (beg end value)
+  "Set `line-prefix' to VALUE on [BEG END], or remove it when VALUE is nil.
+Like `wrap-prefix', this is display-only, so use `with-silent-modifications'
+to avoid dirtying the buffer."
+  (with-silent-modifications
+    (if value
+        (put-text-property beg end 'line-prefix value)
+      (remove-text-properties beg end '(line-prefix nil)))))
 
 (defun org-block-decorate--fontify (start end)
   "Draw block brackets for Org blocks overlapping [START END].
@@ -200,18 +210,28 @@ movement keep behaving normally."
                   (goto-char block-start)
                   (forward-line 1)
                   (while (< (point) end-line-beg)
-                    (let* ((lb  (line-beginning-position))
-                           (le  (line-end-position))
-                           (pos (org-block-decorate--bracket-pos lb base-indent)))
-                      ;; The bracket position is clamped to the line's end, so
-                      ;; on a blank line (shorter than BASE-INDENT) it would
-                      ;; land in column 0 instead of the block's left column.
-                      ;; Pad the display-only string to keep the vertical line
-                      ;; aligned with the rest of the block.
+                    (let* ((lb (line-beginning-position))
+                           (le (line-end-position))
+                           ;; Real indentation in the buffer, not the visual
+                           ;; column: a blank line has 0, and text typed at
+                           ;; column 0 before existing spaces also gives 0.
+                           (indent (save-excursion
+                                     (goto-char lb) (current-indentation)))
+                           (pos (min (+ lb indent) le))
+                           ;; Missing columns up to the block's left edge.
+                           (pad (- base-indent (- pos lb))))
+                      ;; Padding the overlay's `before-string' with spaces
+                      ;; *looks* indented but leaves point at buffer column 0:
+                      ;; typing there puts the text at the line head, before
+                      ;; the bracket ("贴着行首").  Put that padding in
+                      ;; `line-prefix' instead: point is displayed *after* a
+                      ;; line-prefix, so the cursor and typed text stay aligned
+                      ;; with the visual indentation of the rest of the block.
+                      (org-block-decorate--set-line-prefix
+                       lb (min (point-max) (1+ le))
+                       (and (> pad 0) (make-string pad ?\s)))
                       (org-block-decorate--put
-                       pos le
-                       (concat (make-string (- (+ lb base-indent) pos) ?\s)
-                               org-block-bracket-middle))
+                       pos le org-block-bracket-middle)
                       (org-block-decorate--set-wrap-prefix lb le wrap))
                     (forward-line 1)))
                 ;; 3. 结束行
@@ -234,7 +254,8 @@ movement keep behaving normally."
   (org-block-decorate--clear (point-min) (point-max))
   (save-restriction
     (widen)
-    (org-block-decorate--set-wrap-prefix (point-min) (point-max) nil)))
+    (org-block-decorate--set-wrap-prefix (point-min) (point-max) nil)
+    (org-block-decorate--set-line-prefix (point-min) (point-max) nil)))
 
 ;;;###autoload
 (define-minor-mode org-block-decorate-mode
