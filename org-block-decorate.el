@@ -217,7 +217,16 @@ movement keep behaving normally."
                            ;; column 0 before existing spaces also gives 0.
                            (indent (save-excursion
                                      (goto-char lb) (current-indentation)))
-                           (pos (min (+ lb indent) le))
+                           ;; Draw the bracket at the block's left edge, not
+                           ;; at the line's real indentation.  When a line is
+                           ;; indented deeper than the block (e.g. org's
+                           ;; `org-adapt-indentation', or code nested inside
+                           ;; the block), using INDENT here pushes the
+                           ;; bracket right and breaks the vertical line on
+                           ;; every such line.  Clamping to BASE-INDENT keeps
+                           ;; all brackets aligned; the extra real
+                           ;; indentation stays visible after the bracket.
+                           (pos (min (+ lb (min indent base-indent)) le))
                            ;; Missing columns up to the block's left edge.
                            (pad (- base-indent (- pos lb))))
                       ;; Padding the overlay's `before-string' with spaces
@@ -232,7 +241,15 @@ movement keep behaving normally."
                        (and (> pad 0) (make-string pad ?\s)))
                       (org-block-decorate--put
                        pos le org-block-bracket-middle)
-                      (org-block-decorate--set-wrap-prefix lb le wrap))
+                      ;; Keep wrapped lines aligned with the first line's
+                      ;; content: when the real indentation runs deeper than
+                      ;; the block, those extra columns sit after the bracket
+                      ;; and must be repeated in `wrap-prefix' too.
+                      (org-block-decorate--set-wrap-prefix
+                       lb le
+                       (concat wrap
+                               (make-string (max 0 (- indent base-indent))
+                                            ?\s))))
                     (forward-line 1)))
                 ;; 3. 结束行
                 (org-block-decorate--put
